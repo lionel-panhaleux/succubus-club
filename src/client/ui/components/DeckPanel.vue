@@ -679,8 +679,7 @@ const TAUGHT_TAB = 'taught'
 
 // Not deep : a deck's list is stored as it is, and a reactive proxy cannot be cloned into the database
 const taught = shallowRef<TaughtDecks | null>(null)
-// The recent ones : the tab is about the decks played now
-const taughtDecks = computed(() => taught.value?.decks.filter(deck => deck.recent) ?? [])
+const taughtDecks = computed(() => taught.value?.decks ?? [])
 
 // No tab when the server has no measure for its weights, or cannot be reached
 async function loadTaught() {
