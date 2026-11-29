@@ -714,8 +714,9 @@ export class EngineLogBuilder {
                 if (e.text) {
                     this.tell(this.fromText(e.text, e))
                 } else if (e.face_down) {
-                    // A new vampire there, with nothing kept ( The Capuchin, Anarch Convert ) : its
-                    // leaves_play is told before, its cards' too
+                    // A new vampire there, with nothing kept : from play ( The Capuchin, Anarch
+                    // Convert ), its leaves_play and its cards' told before; or a banished vampire
+                    // turned face down within it ( Kaymakli Nightmares )
                     this.tell([
                         this.cardSegment(e.card.id, e.card.numbered),
                         { text: ' face down' },
