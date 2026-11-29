@@ -161,6 +161,23 @@
                         class="engine-combat-choosing"
                         >choosing…</span
                     >
+                    <!-- A minion out of the combat striking beside it ( Winged Second ) -->
+                    <span
+                        v-if="side.second"
+                        class="engine-combat-second"
+                    >
+                        {{ side.second }} beside:
+                        <span
+                            v-if="side.secondStrike"
+                            class="engine-combat-strike"
+                            >{{ side.secondStrike }}</span
+                        >
+                        <span
+                            v-else
+                            class="engine-combat-choosing"
+                            >choosing…</span
+                        >
+                    </span>
                     <span
                         v-if="side.maneuvers > 0 || side.presses > 0"
                         class="engine-combat-banked"
@@ -438,7 +455,8 @@ function choose(option: OptionView) {
             opacity: 0.7;
         }
 
-        .engine-combat-banked {
+        .engine-combat-banked,
+        .engine-combat-second {
             font-size: 12px;
         }
 

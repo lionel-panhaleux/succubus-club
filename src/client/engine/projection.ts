@@ -126,13 +126,13 @@ type Placement = {
     // A minion's other marks, as SC's markers ( short labels ) : a disease, a contested title, a
     // lasting effect without counters on it
     markers?: string[]
-    // Its counted markers : hostage, nightmare and torture counters, a lasting effect's counters
+    // Its counted markers : hostage, nightmare and torture counters, a lasting effect's, vandal's
     chips?: EngineChip[]
     isLocked: boolean
     isFlipped: boolean
     // A minion : the view's ( its kind : a vampire, an ally, a created vampire, a token )
     minion?: MinionView
-    // Stored on a card in play ( Fleshforge Chamber ), not attached to it
+    // Stored on a card in play ( Fleshforge Chamber ) or on a minion ( Hukros ), not attached to it
     stored?: boolean
 }
 
@@ -386,7 +386,10 @@ export class Projection {
                 seat.limbo.length +
                 [...seat.ready, ...seat.torpor, ...(seat.incapacitated ?? [])].reduce(
                     (n, minion) =>
-                        n + 1 + minion.cards.reduce((m, c) => m + 1 + (c.stored?.length ?? 0), 0),
+                        n +
+                        1 +
+                        (minion.stored?.length ?? 0) +
+                        minion.cards.reduce((m, c) => m + 1 + (c.stored?.length ?? 0), 0),
                     0,
                 ) +
                 seat.in_play.reduce((n, c) => n + 1 + (c.stored?.length ?? 0), 0)
@@ -512,6 +515,26 @@ export class Projection {
                 rank => training[rank].counters ?? 0,
             )
 
+            // Face down to the seats the view hides them from
+            const stored = (cards: ViewCard[], region: AnyCardRegion, host: number) =>
+                cards
+                    .map(c => seen(c))
+                    .forEach((card, storedRank) =>
+                        placements.set(card.copy, {
+                            card,
+                            player,
+                            region,
+                            spot: Spot.Attached,
+                            host,
+                            rank: storedRank,
+                            blood: 0,
+                            greenCounter: 0,
+                            isLocked: false,
+                            isFlipped: card.id === null,
+                            stored: true,
+                        }),
+                    )
+
             const inPlay = (
                 inPlayCard: InPlayView,
                 region: AnyCardRegion,
@@ -528,26 +551,12 @@ export class Projection {
                     rank,
                     blood: 0,
                     greenCounter: inPlayCard.counters ?? 0,
+                    // Its vandal counters ( Dominique ), apart from its own : a chip
+                    chips: inPlayCard.vandal ? [vandalChip(inPlayCard.vandal)] : undefined,
                     isLocked: inPlayCard.locked,
                     isFlipped: inPlayCard.contested ?? false,
                 })
-                ;(inPlayCard.stored ?? [])
-                    .map(c => seen(c))
-                    .forEach((card, storedRank) =>
-                        placements.set(card.copy, {
-                            card,
-                            player,
-                            region,
-                            spot: Spot.Attached,
-                            host: it.copy,
-                            rank: storedRank,
-                            blood: 0,
-                            greenCounter: 0,
-                            isLocked: false,
-                            isFlipped: card.id === null,
-                            stored: true,
-                        }),
-                    )
+                stored(inPlayCard.stored ?? [], region, it.copy)
             }
 
             const minions = (
@@ -581,6 +590,7 @@ export class Projection {
                     minion.cards.forEach((inPlayCard, attachedRank) =>
                         inPlay(inPlayCard, region, attachedRank, card.copy),
                     )
+                    stored(minion.stored ?? [], region, card.copy)
                 })
             minions(seat.ready, player.ready, Spot.Minion)
             minions(seat.torpor, player.torpor, Spot.Torpor)
@@ -798,10 +808,8 @@ export class Projection {
                 return { x: start, y: TORPOR_ZONE_Y }
             case Spot.Attached: {
                 const host = this.card(placement.host)
-                if (
-                    placement.stored &&
-                    this.placements.get(placement.host ?? -1)?.host !== undefined
-                ) {
+                const hostAt = this.placements.get(placement.host ?? -1)
+                if (placement.stored && (hostAt?.host !== undefined || hostAt?.minion)) {
                     return this.storedPilePosition(card, placement)
                 }
                 if (host && host.region.oid == region.oid) {
@@ -822,7 +830,7 @@ export class Projection {
     private stackPosition(card: Card, placement: Placement, host: Card): { x: number; y: number } {
         const title = CARD_HEIGHT * getCardScale(RegionCategory.Table, host.region) * TITLE_RATIO
         const levels = [...this.placements]
-            .filter(([, other]) => other.host == placement.host)
+            .filter(([, other]) => other.host == placement.host && !other.stored)
             .flatMap(([copy]) => this.card(copy) ?? [])
             .filter(other => other.oid != card.oid && other.region.oid == host.region.oid)
             // Those the user moved elsewhere don't count
@@ -831,10 +839,11 @@ export class Projection {
         return { x: host.x, y: Math.min(host.y, ...levels) - title }
     }
 
-    // The cards stored on a card on a minion ( Shilmulo Tarot's ) : a pile of their own on the
-    // top row, never in the minion's stack where its cards would hide them. Each goes one name
-    // strip below the newest before it ( the engine lists them top last ), so it ends in front :
-    // restoreStack raises a stack's cards by y. Past the middle row a new pile starts
+    // The cards stored on a minion ( Hukros ) or on a card on one ( Shilmulo Tarot's ) : a pile of
+    // their own on the top row, never in the minion's stack where its cards would hide them. Each
+    // goes one name strip below the newest before it ( the engine lists them top last ), so it
+    // ends in front : restoreStack raises a stack's cards by y. Past the middle row a new pile
+    // starts
     private storedPilePosition(card: Card, placement: Placement): { x: number; y: number } {
         const { region, player } = placement
         const scale = getCardScale(RegionCategory.Table, region)
@@ -988,6 +997,7 @@ export class Projection {
         // The bleed's amount, whatever bleeds ( a minion, an action card ) ; the transfers left
         useEngineStore().bleed = action?.bleed ?? null
         useEngineStore().transfers = view.transfers ?? null
+        useEngineStore().jointBlocker = this.card(action?.joint_blocker)?.oid ?? null
         const acting = action ? this.card(action.acting) : undefined
         if (!action || !acting?.isMinion()) {
             this.gameState.action = null
@@ -1144,6 +1154,10 @@ export class Projection {
         }
         this.gameState.referendum = state
     }
+}
+
+function vandalChip(n: number): EngineChip {
+    return { kind: 'vandal', n, name: `${n} vandal counter${n > 1 ? 's' : ''}` }
 }
 
 // A mode's Disciplines as SC's uses ( level inferior or superior )

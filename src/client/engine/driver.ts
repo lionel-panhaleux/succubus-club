@@ -230,6 +230,11 @@ function combatOf(view: TableView, seat: number): EngineCombat | null {
             name: name(side.minion),
             own: own(side.minion),
             strike: side.strike ? (side.strike.text ?? strikeName(side.strike)) : undefined,
+            second: side.second != null ? name(side.second) : undefined,
+            secondStrike:
+                side.second_strike ?
+                    (side.second_strike.text ?? strikeName(side.second_strike))
+                :   undefined,
             maneuvers: side.maneuvers,
             presses: side.presses,
         })),

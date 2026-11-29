@@ -177,9 +177,9 @@ export function modeTags(mode: Mode | null | undefined): string[] {
  * label. Corruption is SC's green counter, neither.
  */
 
-// A counted marker : a round chip on the minion, one color per kind
+// A counted marker : a round chip on the minion ( a location's vandal counters ), one color a kind
 export type EngineChip = { kind: ChipKind; n: number; name: string }
-export type ChipKind = 'hostage' | 'nightmare' | 'torture' | 'effect'
+export type ChipKind = 'hostage' | 'nightmare' | 'torture' | 'effect' | 'vandal'
 
 // A marker's name, as the engine tells it ( its count in it : "2 hostage counters", "Expelled" )
 function markerName(marker: Marker): string {

@@ -80,6 +80,16 @@
                                 @mouseleave="hover(null)"
                                 >{{ minionName(decision.minion) }}</span
                             >
+                            <!-- A joint block ( Coterie Tactics ) : its second vampire -->
+                            <template v-if="jointBlocker">
+                                and
+                                <span
+                                    class="cryptCard"
+                                    @mouseenter="hover(jointBlocker)"
+                                    @mouseleave="hover(null)"
+                                    >{{ minionName(jointBlocker) }}</span
+                                >
+                            </template>
                         </template>
                         <strong v-else> No Block </strong>
                     </div>
@@ -274,6 +284,7 @@ import { useGameBusStore } from '@/client/store/bus.ts'
 import { actionButtons } from '@/client/engine/interaction.ts'
 import { chooseEngineOption, engineShortName } from '@/client/engine/driver.ts'
 import { hoverEngineCard } from '@/client/engine/cardNames.ts'
+import { useEngineStore } from '@/client/store/engine.ts'
 
 const props = defineProps<{
     action: ActionState
@@ -397,6 +408,12 @@ const blockingDecisions = computed(() =>
         minion: decision.block === NO_BLOCK ? null : decision.block,
     })),
 )
+
+// A game with the rules engine : the second vampire of a joint block ( Coterie Tactics )
+const jointBlocker = computed(() => {
+    const oid = isEngine.value ? useEngineStore().jointBlocker : null
+    return oid ? gameState.cards[oid] : undefined
+})
 
 // The intercept only matters once a minion is actually attempting the block.
 const hasBlockingMinion = computed(() =>

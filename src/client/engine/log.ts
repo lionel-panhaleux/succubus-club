@@ -110,8 +110,9 @@ type Influence = {
     // Pool transferred ; blood moved back to the pool : by vampire
     pool: Map<string, Uncontrolled>
     back: Map<string, Uncontrolled>
-    // Influenced out ( its card, told as it enters play ) ; crypt cards drawn
-    out: Card[]
+    // Influenced out ( its card, told as it enters play, and its owner when not the seat :
+    // Banishment's ) ; crypt cards drawn
+    out: { card: Card; owner?: number | null }[]
     crypt: number
 }
 type Action = {
@@ -148,6 +149,11 @@ export class EngineLogBuilder {
     private influence: Influence | null = null
     private action: Action | null = null
     private combat: EngineLogEntry | null = null
+    // Its two minions : any other striking strikes beside one ( Winged Second )
+    private combatants: number[] = []
+    // The joint block's pair told ( Coterie Tactics ) : its blocker and second vampire swap
+    // roles once one is chosen
+    private joint: string | null = null
     // The last round's strikes end the combat
     private endingStrike = false
     // The line the next pool, blood and card movements are told on ; and the card it plays, by copy
@@ -404,8 +410,48 @@ export class EngineLogBuilder {
                 return
             case 'auto_passed':
             case 'draw':
-            case 'strike_declared':
                 return
+            // The strikes event tells the combatants' ; a minion striking beside one ( Winged
+            // Second ) is told here only
+            case 'strike_declared': {
+                if (this.combat && e.minion != null && !this.combatants.includes(e.minion)) {
+                    this.tell([
+                        this.copySegment(e.minion),
+                        {
+                            text: ` strikes beside: ${e.strike ? strikeName(e.strike) : 'no strike'}`,
+                        },
+                    ])
+                }
+                return
+            }
+            // A joint block ( Coterie Tactics ) : its second vampire, on the block's line
+            case 'action_state': {
+                const joint = e.action.joint_blocker
+                const blocker = e.action.blocker
+                const block = blocker != null ? this.blocks.get(blocker) : undefined
+                const pair = joint != null ? [blocker, joint].sort().join() : null
+                if (joint != null && pair != this.joint) {
+                    if (block) {
+                        this.append(block.entry, [{ text: ' with ' }, this.copySegment(joint)], '')
+                    } else {
+                        this.tell([this.copySegment(joint), { text: ' blocks jointly' }])
+                    }
+                }
+                this.joint = pair
+                return
+            }
+            case 'vandal_counters': {
+                const segments = [
+                    this.copySegment(e.copy),
+                    {
+                        text: ` ${signed(e.delta)} vandal counter${Math.abs(e.delta) > 1 ? 's' : ''}`,
+                    },
+                ]
+                if (!this.caused(e.cause, segments)) {
+                    this.tell(segments)
+                }
+                return
+            }
             case 'turn':
                 this.closeInfluence()
                 this.endAction()
@@ -447,7 +493,7 @@ export class EngineLogBuilder {
             case 'enters_play':
                 this.know(e.card)
                 if (this.influence && e.minion) {
-                    this.influence.out.push(e.card)
+                    this.influence.out.push({ card: e.card, owner: e.owner })
                     this.updateInfluence()
                     return
                 }
@@ -458,7 +504,11 @@ export class EngineLogBuilder {
                 this.tell(
                     e.on != null ?
                         [this.cardSegment(e.card.id), { text: ' on ' }, this.copySegment(e.on)]
-                    :   [this.cardSegment(e.card.id, e.card.numbered), { text: ' in play' }],
+                    :   [
+                            this.cardSegment(e.card.id, e.card.numbered),
+                            { text: ' in play' },
+                            ...this.ownedBy(e.owner),
+                        ],
                 )
                 return
             case 'leaves_play':
@@ -606,6 +656,7 @@ export class EngineLogBuilder {
             }
             case 'combat_begins': {
                 const [acting, opposing] = e.minions
+                this.combatants = e.minions
                 this.combat = this.line(null, [
                     { text: 'Combat: ' },
                     this.copySegment(acting),
@@ -662,6 +713,20 @@ export class EngineLogBuilder {
                 }
                 if (e.text) {
                     this.tell(this.fromText(e.text, e))
+                } else if (e.face_down) {
+                    // A new vampire there, with nothing kept ( The Capuchin, Anarch Convert ) : its
+                    // leaves_play is told before, its cards' too
+                    this.tell([
+                        this.cardSegment(e.card.id, e.card.numbered),
+                        { text: ' face down' },
+                    ])
+                } else if (e.to.zone == 'stored' && e.to.on != null && e.from.zone != 'stored') {
+                    // Hidden to the others : 'a card'
+                    this.tell([
+                        this.cardSegment(e.card.id),
+                        { text: ' stored on ' },
+                        this.copySegment(e.to.on),
+                    ])
                 }
                 return
             }
@@ -673,14 +738,20 @@ export class EngineLogBuilder {
         }
     }
 
-    // The pool or blood a card moves as it resolves : on its line
-    private caused(cause: Cause | null | undefined, segments: LogSegment[]) {
+    // The pool or blood a card moves as it resolves : on its line ( false : not the card's )
+    private caused(cause: Cause | null | undefined, segments: LogSegment[]): boolean {
         const resolving = this.resolving
         if (cause?.kind != 'effect' || !resolving || cause.card?.copy != resolving.copy) {
-            return
+            return false
         }
         this.append(resolving.entry, segments, resolving.told ? ', ' : ': ')
         resolving.told = true
+        return true
+    }
+
+    // A minion's owner when not its controller ( Banishment )
+    private ownedBy(owner: number | null | undefined): LogSegment[] {
+        return owner != null ? [{ text: ', owned by ' }, this.seatSegment(owner)] : []
     }
 
     // The card played's line, once it resolves or is canceled : what follows is told on it
@@ -997,8 +1068,12 @@ export class EngineLogBuilder {
         for (const vampire of influence.back.values()) {
             parts.push([{ text: `${vampire.n} blood back to pool from ` }, segment(vampire)])
         }
-        for (const card of influence.out) {
-            parts.push([{ text: 'influences out ' }, this.cardSegment(card.id, card.numbered)])
+        for (const { card, owner } of influence.out) {
+            parts.push([
+                { text: 'influences out ' },
+                this.cardSegment(card.id, card.numbered),
+                ...this.ownedBy(owner),
+            ])
         }
         if (influence.crypt > 0) {
             parts.push([{ text: `${influence.crypt} crypt card${influence.crypt > 1 ? 's' : ''}` }])
@@ -1041,6 +1116,8 @@ export class EngineLogBuilder {
         this.influence = null
         this.action = null
         this.combat = null
+        this.combatants = []
+        this.joint = null
         this.endingStrike = false
         this.current = null
         this.currentCopy = null

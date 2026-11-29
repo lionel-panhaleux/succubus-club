@@ -38,6 +38,9 @@ export type EngineCombatSideView = {
     name: string
     own: boolean
     strike?: string
+    // A minion out of the combat striking beside it ( Winged Second ), and its strike once declared
+    second?: string
+    secondStrike?: string
     maneuvers: number
     presses: number
 }
@@ -79,8 +82,9 @@ export const useEngineStore = defineStore('engine', {
         } | null,
         // The cards on their way to play ( limbo ), by oid : not in play yet
         limbo: [] as string[],
-        // A minion's counted markers ( hostage, nightmare, torture, a lasting effect's counters ),
-        // by oid : round chips on it, the count on them ( see minionMarkers )
+        // A minion's counted markers ( hostage, nightmare, torture, a lasting effect's counters )
+        // and a location's vandal counters, by oid : round chips on it, the count on them ( see
+        // minionMarkers )
         chips: {} as Record<string, EngineChip[]>,
         // The cards on a card in play, by its oid : their oids ( see engine/stacks.ts )
         stacks: {} as Record<string, string[]>,
@@ -90,6 +94,8 @@ export const useEngineStore = defineStore('engine', {
         transfers: null as number | null,
         // A block's combat is under way ( whoever decides now )
         inCombat: false,
+        // The second vampire of a joint block ( Coterie Tactics ), by oid, beside the blocker
+        jointBlocker: null as string | null,
         // A withdrawal from the game, by player oid : announced, or done ( out of the game with
         // half a victory point, not ousted though the engine counts the seat out )
         withdrawals: {} as Record<string, 'withdrawing' | 'withdrew'>,

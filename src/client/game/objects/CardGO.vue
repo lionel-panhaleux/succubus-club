@@ -275,7 +275,7 @@
         />
     </template>
 
-    <!-- A game with the rules engine : the minion's counted markers, round chips, the count on
+    <!-- A game with the rules engine : the card's counted markers, round chips, the count on
     them, their name on hover -->
     <template
         v-for="(chip, index) in chips"
@@ -760,6 +760,7 @@ const CHIP_COLORS: Record<ChipKind, Phaser.Display.Color> = {
     nightmare: Colors.NIGHTMARE_CHIP_FILL,
     torture: Colors.TORTURE_CHIP_FILL,
     effect: Colors.EFFECT_CHIP_FILL,
+    vandal: Colors.VANDAL_CHIP_FILL,
 }
 function chipColor(chip: EngineChip) {
     return CHIP_COLORS[chip.kind]

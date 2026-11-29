@@ -7,8 +7,9 @@
  * goes back to that order. In torpor a stack rises into the ready region's
  * bottom row, its strips over the foot of the minions there ( the torpor region
  * is drawn over the ready one ) : any other way hides the titles. The cards
- * stored on a card on a minion ( Shilmulo Tarot's ) are a pile apart, on the top
- * row, the newest lowest and in front ( see Projection.storedPilePosition ).
+ * stored on a minion ( Hukros ) or on a card on one ( Shilmulo Tarot's ) are a
+ * pile apart, on the top row, the newest lowest and in front ( see
+ * Projection.storedPilePosition ).
  */
 
 import { Card } from '@/shared/model/Card.ts'

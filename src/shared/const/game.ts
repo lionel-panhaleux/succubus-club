@@ -238,6 +238,7 @@ export const HOSTAGE_CHIP_FILL_COLOR = 'rgb(90,160,230)'
 export const NIGHTMARE_CHIP_FILL_COLOR = 'rgb(175,120,230)'
 export const TORTURE_CHIP_FILL_COLOR = 'rgb(230,130,175)'
 export const EFFECT_CHIP_FILL_COLOR = 'rgb(200,200,200)'
+export const VANDAL_CHIP_FILL_COLOR = 'rgb(230,170,80)'
 
 /**
  * Wield Card Stack
