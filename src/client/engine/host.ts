@@ -114,7 +114,9 @@ export class EngineTaken extends Error {
 
 // The seat of the game under way, kept for the tab : a page refreshed joins it again
 const SEAT_STORAGE_KEY = 'engine-seat'
-type Seat = { game: string; token: string }
+// The seats' names as the table shows them, the bots titled by the decks the server dealt them :
+// the server knows only the names the spec sent
+type Seat = { game: string; token: string; names?: string[] }
 
 export function savedEngineSeat(): Seat | null {
     try {
@@ -205,8 +207,12 @@ export class EngineHost {
         private ws: WebSocket,
     ) {}
 
-    // A game created on the server, the user's seat joined ; the admin token keeps the spec's seed
-    static async create(spec: GameSpec, admin?: string): Promise<EngineHost> {
+    // A game created on the server, the user's seat joined, and each seat's deck the server dealt
+    // ( by its catalog name, null for a deck sent ) ; the admin token keeps the spec's seed
+    static async create(
+        spec: GameSpec,
+        admin?: string,
+    ): Promise<{ host: EngineHost; dealt: (string | null)[] }> {
         const res = await fetch(`${ENGINE_SERVER}/games`, {
             method: 'POST',
             headers: {
@@ -225,12 +231,18 @@ export class EngineHost {
             }
             throw new EngineRefused(refusal, `The engine server refused the game : ${text}`)
         }
-        const { game, token } = await res.json()
+        const { game, token, dealt }: { game: string; token: string; dealt: (string | null)[] } =
+            await res.json()
         const ws = await EngineHost.open(game)
         const host = new EngineHost(game, token, ws)
         host.join(ws)
         saveSeat({ game, token })
-        return host
+        return { host, dealt }
+    }
+
+    // The seats' names as the table shows them, kept for a refresh ( see Seat )
+    rememberNames(names: string[]) {
+        saveSeat({ game: this.game, token: this.token, names })
     }
 
     // The tab's game joined again ( the page refreshed ) : the table as it stands, the pending decision

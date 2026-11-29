@@ -12,27 +12,13 @@ import { gameResources, registerGameState } from '@/shared/registries.ts'
 import { ORDERED_PLAYER_COLORS } from '@/shared/const/game.ts'
 import { BOT_NAME, BOT_PERM_ID } from '@/shared/const/bot.ts'
 import { InvalidDeck } from '@/shared/types/errors.ts'
-import { shuffleArray } from '@/shared/utils.ts'
 import { PlayerOid } from '@/shared/types/model.ts'
-import { DeckList } from '@/shared/types/gateway.ts'
-import { CatalogDeck, GameSpec, SpecError } from '@/client/engine/api.ts'
-import {
-    EngineHost,
-    engineCatalog,
-    EngineRefused,
-    engineTaught,
-    savedEngineSeat,
-} from '@/client/engine/host.ts'
+import { GameSpec, SpecError } from '@/client/engine/api.ts'
+import { EngineHost, engineCatalog, EngineRefused, savedEngineSeat } from '@/client/engine/host.ts'
 import { Projection } from '@/client/engine/projection.ts'
 import { engineOpportunities, runEngine } from '@/client/engine/driver.ts'
 
 const ENGINE_NB_BOTS = 3
-// The bots' decks are drawn among the engine's preconstructed decks and the tournament winners
-// of the last months the served bot plays well enough : the others are left for the players to
-// teach it ( the Teach the bot tab ; owner, 2026-11-08 )
-const ENGINE_BOT_RECENT_MONTHS = 6
-// The least share of the VPs the served bot takes with a deck, by the training line's measure
-const ENGINE_BOT_MIN_VP_SHARE = 0.15
 // The server's bots play the trained network
 const ENGINE_BOT_PROFILE = 'network'
 
@@ -59,40 +45,6 @@ function fixedDeal(): FixedDeal | null {
 // The bot of a seat, numbered from 1 around the user's
 function botOf(seat: number, selfSeat: number): number {
     return seat < selfSeat ? seat + 1 : seat
-}
-
-// Same cards in the same numbers ( a card at 0 copies counts as absent )
-function sameDeck(a: DeckList, b: DeckList): boolean {
-    const cards = (list: DeckList) =>
-        Object.entries(list)
-            .filter(([, n]) => n > 0)
-            .map(([id, n]) => `${id}:${n}`)
-            .sort()
-            .join(',')
-    return cards(a) == cards(b)
-}
-
-// A deck the bots may play : a preconstructed deck, or a tournament winner of the last months
-// whose measured VP share clears the floor ( a deck not measured yet waits for its measure )
-function botDeck(deck: CatalogDeck, today: Date, vpShare: Map<string, number>): boolean {
-    if (deck.kind == 'precon') {
-        return true
-    }
-    if (deck.kind != 'twda' || !deck.date) {
-        return false
-    }
-    // The same day of the month that many months back, clamped to that month's last day ( setMonth
-    // would roll Aug 31 over to Mar 3 )
-    const month = today.getMonth() - ENGINE_BOT_RECENT_MONTHS
-    const lastDay = new Date(today.getFullYear(), month + 1, 0).getDate()
-    const since = new Date(today.getFullYear(), month, Math.min(today.getDate(), lastDay))
-    return deck.date >= isoDay(since) && (vpShare.get(deck.name) ?? 0) >= ENGINE_BOT_MIN_VP_SHARE
-}
-
-// The local day, YYYY-MM-DD
-function isoDay(date: Date): string {
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 // The user's deck refused by the server, or null ( another refusal )
@@ -123,25 +75,17 @@ export async function setupEngineGame(): Promise<() => void> {
         throw new Error(`No deck list`)
     }
 
-    const deal = fixedDeal()
-    const [catalog, taught] = await Promise.all([engineCatalog(), engineTaught().catch(() => null)])
-    const vpShare = new Map(taught?.decks.map(deck => [deck.name, deck.vp_share]) ?? [])
-    // Not the user's own deck, when it is one of the catalog's decks
     const selfCards = core.selfDeck.cards
-    const botDecks =
-        deal ?
-            deal.bots.map(name => {
-                const deck = catalog.find(d => d.name == name)
-                if (!deck) {
-                    throw new Error(`The fixed deal's deck ${name} is not in the engine's catalog`)
-                }
-                return deck
-            })
-        :   shuffleArray(
-                catalog.filter(
-                    deck => botDeck(deck, new Date(), vpShare) && !sameDeck(deck.list, selfCards),
-                ),
-            )
+    const deal = fixedDeal()
+    // The decks' titles, to name the bots by the decks they play
+    const catalog = await engineCatalog()
+    const fixedDecks = deal?.bots.map(name => {
+        const deck = catalog.find(d => d.name == name)
+        if (!deck) {
+            throw new Error(`The fixed deal's deck ${name} is not in the engine's catalog`)
+        }
+        return deck
+    })
 
     // Seats are in turn order : the engine's seat 0 plays first
     const nbSeats = ENGINE_NB_BOTS + 1
@@ -165,16 +109,18 @@ export async function setupEngineGame(): Promise<() => void> {
                     },
                 }
             :   {
-                    name: `${BOT_NAME}${botOf(seat, selfSeat)} - ${botDecks[botOf(seat, selfSeat) - 1].title}`,
-                    deck: botDecks[botOf(seat, selfSeat) - 1].list,
+                    name: `${BOT_NAME}${botOf(seat, selfSeat)}`,
+                    // No deck but a fixed deal's : the server deals the bots, as few vampires shared
+                    // at the table as its pool allows ( owner, 2026-11-28 )
+                    deck: fixedDecks?.[botOf(seat, selfSeat) - 1].list,
                     player: { type: 'bot', profile: ENGINE_BOT_PROFILE },
                 },
         ),
     }
     // The server checks the decks : the game state is only set up once it has the game
-    let host: EngineHost
+    let created: Awaited<ReturnType<typeof EngineHost.create>>
     try {
-        host = await EngineHost.create(spec, deal?.token)
+        created = await EngineHost.create(spec, deal?.token)
     } catch (e) {
         const refusal = e instanceof EngineRefused ? e.refusal : null
         const message =
@@ -183,11 +129,17 @@ export async function setupEngineGame(): Promise<() => void> {
             :   null
         throw message ? new InvalidDeck(message) : e
     }
-    return setupTable(
-        host,
-        spec.seats.map(seat => seat.name),
-        selfSeat,
-    )
+    const names = spec.seats.map((seat, i) => {
+        if (i == selfSeat) {
+            return seat.name
+        }
+        const title =
+            fixedDecks?.[botOf(i, selfSeat) - 1].title ??
+            catalog.find(deck => deck.name == created.dealt[i])?.title
+        return title ? `${seat.name} - ${title}` : seat.name
+    })
+    created.host.rememberNames(names)
+    return setupTable(created.host, names, selfSeat)
 }
 
 /**
@@ -200,11 +152,7 @@ export async function resumeEngineGame(): Promise<(() => void) | null> {
         return null
     }
     const { host, joined } = await EngineHost.resume(seat)
-    return setupTable(
-        host,
-        joined.seats.map(seat => seat.name),
-        joined.seat,
-    )
+    return setupTable(host, seat.names ?? joined.seats.map(seat => seat.name), joined.seat)
 }
 
 // The game state for the server's game : its seats' players, the table projected as it comes
